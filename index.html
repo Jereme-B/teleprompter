@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#111214">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Prompter</title>
+<style>
+:root{--bg:#111214;--panel:#1b1c20;--line:#2a2b31;--ink:#f2f2f0;--dim:#8a8b92;--acc:#ffc61a;--rec:#ff3b30;
+  --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.screen{position:fixed;inset:0;display:none}
+.screen.on{display:flex}
+[hidden]{display:none!important}
+
+/* editor */
+#editor{flex-direction:column;padding:calc(12px + var(--safe-t)) 16px calc(16px + var(--safe-b));gap:12px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bar h1{font-size:22px;margin:0;font-weight:700;letter-spacing:-.01em}
+.bar h1 b{color:var(--acc)}
+.icon{width:44px;height:44px;display:grid;place-items:center;border-radius:12px}
+.icon:active{background:var(--line)}
+.icon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#script{flex:1;width:100%;resize:none;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:16px;font:17px/1.6 ui-monospace,"SF Mono",Menlo,monospace}
+.hint{color:var(--dim);font-size:13px}
+.hint code{color:var(--acc)}
+.primary{background:var(--acc);color:#111;font-weight:700;border-radius:14px;height:54px;font-size:17px}
+.primary:active{filter:brightness(.9)}
+
+/* prompter */
+#prompter{overflow:hidden;touch-action:none}
+#viewport{position:absolute;inset:0;overflow:hidden}
+#viewport.mir{transform:scaleX(-1)}
+#text{position:absolute;left:0;right:0;top:0;will-change:transform;padding-inline:var(--side,7%);
+  font-size:var(--fs,44px);line-height:var(--lh,1.45);font-weight:600;letter-spacing:-.005em;user-select:none}
+#text p{margin:0 0 .9em}
+#text .sec{margin:1.1em 0 .45em;font-size:.42em;line-height:1}
+#text .sec span{display:inline-block;color:var(--acc);border:1.5px solid var(--acc);border-radius:6px;padding:.35em .6em .3em;font-weight:700;letter-spacing:.04em}
+#text em{font-style:normal;color:var(--acc)}
+#text .note{color:var(--dim);font-weight:400;font-style:italic;font-size:.8em}
+#fade{position:absolute;left:0;right:0;top:0;height:var(--ry,20vh);pointer-events:none;
+  background:linear-gradient(var(--bg) 0%,color-mix(in srgb,var(--bg) 70%,transparent) 55%,transparent)}
+#marker{position:absolute;left:6px;top:var(--ry,20vh);width:0;height:0;margin-top:calc(var(--fs,44px)*var(--lh,1.45)*.5 - 9px);
+  border:9px solid transparent;border-left:12px solid var(--acc);pointer-events:none}
+#toolbar{position:absolute;left:10px;right:10px;bottom:calc(10px + var(--safe-b));display:flex;align-items:center;justify-content:space-between;gap:2px;
+  background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:18px;padding:5px;backdrop-filter:blur(10px);
+  transition:opacity .35s,transform .35s;z-index:5}
+#toolbar.hide{opacity:0;transform:translateY(20px);pointer-events:none}
+#toolbar .icon{flex:1 1 0;width:auto;max-width:48px;height:44px}
+#spd{font-variant-numeric:tabular-nums;font-weight:700;min-width:36px;text-align:center;font-size:14px}
+#playBtn{background:var(--acc);color:#111}
+#playBtn svg{fill:currentColor;stroke:none}
+#recBtn .dot{width:20px;height:20px;border-radius:50%;background:var(--rec);transition:border-radius .2s}
+#recBtn.on .dot{border-radius:4px;width:16px;height:16px}
+#recBadge{position:absolute;top:calc(12px + var(--safe-t));right:12px;display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.6);
+  padding:6px 12px;border-radius:999px;font-weight:700;font-variant-numeric:tabular-nums;z-index:6}
+#recBadge i{width:10px;height:10px;border-radius:50%;background:var(--rec);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+#pip{position:absolute;right:12px;bottom:calc(80px + var(--safe-b));width:var(--pw,32vw);aspect-ratio:var(--par,9/16);border-radius:14px;overflow:hidden;
+  background:#000;border:2px solid var(--line);z-index:4;touch-action:none;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#pip.rec{border-color:var(--rec)}
+#pip video{width:100%;height:100%;object-fit:cover;display:block}
+#pip video.mir{transform:scaleX(-1)}
+#pip .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-size:12px;color:var(--dim);padding:8px}
+#toast{position:absolute;left:50%;top:calc(14px + var(--safe-t));transform:translate(-50%,-10px);background:rgba(0,0,0,.75);padding:8px 16px;border-radius:999px;
+  font-weight:600;font-size:15px;opacity:0;transition:.2s;pointer-events:none;z-index:7;white-space:nowrap}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#countdown{position:absolute;inset:0;display:grid;place-items:center;font-size:30vw;font-weight:800;color:var(--acc);background:rgba(0,0,0,.45);z-index:8}
+
+/* sheets */
+.sheet{position:fixed;inset:0;z-index:20;display:none;background:rgba(0,0,0,.55)}
+.sheet.on{display:flex;align-items:flex-end}
+.sheet .card{width:100%;max-height:92%;overflow:auto;background:var(--panel);border-radius:20px 20px 0 0;padding:6px 16px calc(20px + var(--safe-b));border-top:1px solid var(--line)}
+.sheet .bar{position:sticky;top:0;background:var(--panel);padding:8px 0;z-index:1}
+.sheet h2{font-size:19px;margin:0}
+.sheet h3{font-size:13px;color:var(--dim);font-weight:600;margin:22px 0 6px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;border-bottom:1px solid var(--line)}
+.row label{flex:1}
+.row output{color:var(--dim);font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+input[type=range]{width:45%;accent-color:var(--acc);height:32px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
+select{max-width:60%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;height:40px;padding:0 10px;font-size:16px}
+.ghost{border:1px solid var(--line);border-radius:12px;height:44px;padding:0 14px;font-weight:600}
+.ghost:active{background:var(--line)}
+#tester{background:var(--bg);border:1px dashed var(--line);border-radius:14px;padding:14px;text-align:center;min-height:76px}
+#tester b{display:block;font-size:18px}
+#tester span{color:var(--dim);font-size:13px}
+#tester.flash{border-color:var(--acc)}
+.act{padding:10px 0;border-bottom:1px solid var(--line)}
+.act-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.act-h strong{font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{display:inline-flex;align-items:center;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:0 2px 0 10px;font-size:13px;height:32px}
+.chip button{width:28px;height:28px;color:var(--dim);font-size:16px}
+.chip.flash{border-color:var(--acc);color:var(--acc)}
+.none{color:var(--dim);font-size:13px}
+.add{color:var(--acc);font-weight:600;height:36px;padding:0 8px}
+#learn{position:fixed;inset:0;z-index:30;background:rgba(10,10,12,.94);display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
+#learn.on{display:flex}
+#learn .pulse{width:84px;height:84px;border-radius:50%;border:3px solid var(--acc);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{transform:scale(.85);opacity:.5}}
+#learn h2{margin:0;font-size:22px}
+#learn p{margin:0;color:var(--dim);max-width:320px}
+#learnRes{color:var(--acc);font-weight:700;min-height:24px}
+#review video{width:100%;max-height:55vh;background:#000;border-radius:12px;display:block}
+.btns{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.btns>*{flex:1}
+.small{font-size:13px;color:var(--dim);margin:8px 0 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<section id="editor" class="screen on">
+  <div class="bar">
+    <h1>Prompt<b>er</b></h1>
+    <button class="icon" id="setBtn1" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+  <textarea id="script" spellcheck="true" aria-label="Script"></textarea>
+  <div class="hint"><code>[INTRO]</code> on its own line = a section you can jump to · <code>*word*</code> = highlight · <code>(smile)</code> = quiet note</div>
+  <button class="primary" id="startBtn">Start prompter</button>
+</section>
+
+<section id="prompter" class="screen">
+  <div id="viewport"><div id="text"></div></div>
+  <div id="fade"></div>
+  <div id="marker"></div>
+  <div id="pip"><video id="cam" playsinline muted autoplay></video><div class="msg" id="camMsg">Camera off</div></div>
+  <div id="recBadge" hidden><i></i><span id="recTime">00:00</span></div>
+  <div id="toast"></div>
+  <nav id="toolbar">
+    <button class="icon" id="backBtn" aria-label="Back to script"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button class="icon" id="slowBtn" aria-label="Slower"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <span id="spd">1.0×</span>
+    <button class="icon" id="fastBtn" aria-label="Faster"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="icon" id="playBtn" aria-label="Play"><svg viewBox="0 0 24 24" id="playIco"><path d="M7 4l13 8-13 8z"/></svg></button>
+    <button class="icon" id="recBtn" aria-label="Record"><span class="dot"></span></button>
+    <button class="icon" id="camBtn" aria-label="Camera preview"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg></button>
+    <button class="icon" id="setBtn2" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+  </nav>
+  <div id="countdown" hidden></div>
+</section>
+
+<div class="sheet" id="settings"><div class="card">
+  <div class="bar"><h2>Settings</h2><button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+
+  <h3>Remote control</h3>
+  <p class="small" style="margin-top:0">Pair your remote in Android Bluetooth settings first. Then press any button or move the stick: it shows up here.</p>
+  <div id="tester"><b>Waiting for a button…</b><span>Works with remotes that act as a keyboard, a gamepad or a mouse</span></div>
+  <div class="row"><label for="optMouseMove">Detect cursor movement<br><span class="small">For remotes whose stick moves a mouse pointer</span></label><input type="checkbox" id="optMouseMove"></div>
+  <div id="actions"></div>
+  <div class="btns"><button class="ghost" id="resetBind">Reset buttons to default</button></div>
+
+  <h3>Text</h3>
+  <div class="row"><label for="optFs">Text size</label><input type="range" id="optFs" min="22" max="96" step="1"><output id="oFs"></output></div>
+  <div class="row"><label for="optLh">Line spacing</label><input type="range" id="optLh" min="1.1" max="2.2" step="0.05"><output id="oLh"></output></div>
+  <div class="row"><label for="optSide">Side margins</label><input type="range" id="optSide" min="2" max="25" step="1"><output id="oSide"></output></div>
+  <div class="row"><label for="optRy">Reading line height</label><input type="range" id="optRy" min="8" max="55" step="1"><output id="oRy"></output></div>
+  <div class="row"><label for="optMarker">Show reading marker</label><input type="checkbox" id="optMarker"></div>
+  <div class="row"><label for="optMirror">Mirror text (for a glass rig)</label><input type="checkbox" id="optMirror"></div>
+
+  <h3>Camera &amp; recording</h3>
+  <div class="row"><label for="optCam">Camera</label><select id="optCam"><option value="auto:user">Front (recommended)</option><option value="auto:environment">Back, main lens</option></select></div>
+  <div class="row" id="zoomRow" hidden><label for="optZoom">Zoom</label><input type="range" id="optZoom"><output id="oZoom"></output></div>
+  <p class="small">More lenses appear in the list once the camera is allowed. Double-tap the preview to switch camera.</p>
+  <div class="row"><label for="optRes">Quality</label><select id="optRes"><option value="1080">1080p</option><option value="720">720p</option><option value="2160">4K (if supported)</option></select></div>
+  <div class="row"><label for="optPipMir">Mirror preview</label><input type="checkbox" id="optPipMir"></div>
+  <div class="row"><label for="optCount">Countdown</label><select id="optCount"><option value="0">Off</option><option value="3">3 s</option><option value="5">5 s</option></select></div>
+  <div class="row"><label for="optAutoScroll">Start scrolling when recording starts</label><input type="checkbox" id="optAutoScroll"></div>
+  <p class="small" id="camInfo"></p>
+</div></div>
+
+<div class="sheet" id="review"><div class="card">
+  <div class="bar"><h2>Your take</h2><span class="small" id="revInfo"></span></div>
+  <video id="revVid" controls playsinline></video>
+  <div class="btns">
+    <button class="primary" id="saveBtn">Save to phone</button>
+    <button class="ghost" id="shareBtn">Share</button>
+  </div>
+  <div class="btns"><button class="ghost" id="discardBtn">Discard</button></div>
+</div></div>
+
+<div id="learn">
+  <div class="pulse"></div>
+  <h2 id="learnTitle">Press a button</h2>
+  <p>Press the button on your remote, or move the stick, that you want to use. You can add more than one.</p>
+  <div id="learnRes"></div>
+  <button class="ghost" id="learnCancel">Cancel</button>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('tp.'+k); return v == null ? d : JSON.parse(v) }catch{ return d } },
+  set(k, v){ try{ localStorage.setItem('tp.'+k, JSON.stringify(v)) }catch{} }
+};
+
+/* ---------- actions & bindings ---------- */
+const ACTIONS = [
+  {id:'playPause',  label:'Play / pause scrolling'},
+  {id:'speedUp',    label:'Faster', repeat:true},
+  {id:'speedDown',  label:'Slower', repeat:true},
+  {id:'nextSection',label:'Next section'},
+  {id:'prevSection',label:'Previous section'},
+  {id:'nudgeDown',  label:'Scroll forward a little', repeat:true},
+  {id:'nudgeUp',    label:'Scroll back a little', repeat:true},
+  {id:'record',     label:'Start / stop recording'},
+  {id:'toTop',      label:'Back to the start'},
+  {id:'fontUp',     label:'Bigger text', repeat:true},
+  {id:'fontDown',   label:'Smaller text', repeat:true},
+  {id:'toggleCam',  label:'Show / hide camera preview'},
+  {id:'switchCam',  label:'Switch camera'},
+  {id:'pipSize',    label:'Change preview size'},
+  {id:'toggleUI',   label:'Show / hide toolbar'},
+  {id:'mirror',     label:'Mirror text'},
+];
+const ACT = Object.fromEntries(ACTIONS.map(a => [a.id, a]));
+const DEFAULT_BIND = {
+  playPause:  ['key:Space','key:Enter','key:NumpadEnter','key:MediaPlayPause','pad:b0'],
+  speedUp:    ['key:ArrowUp','key:AudioVolumeUp','pad:a1-','pad:b12'],
+  speedDown:  ['key:ArrowDown','key:AudioVolumeDown','pad:a1+','pad:b13'],
+  nextSection:['key:ArrowRight','key:PageDown','key:MediaTrackNext','pad:a0+','pad:b15'],
+  prevSection:['key:ArrowLeft','key:PageUp','key:MediaTrackPrevious','pad:a0-','pad:b14'],
+  nudgeDown:  ['mouse:wheel+'],
+  nudgeUp:    ['mouse:wheel-'],
+  record:     ['key:KeyR','pad:b1'],
+  toTop:      ['key:Home'],
+  fontUp:     ['key:Equal','key:NumpadAdd'],
+  fontDown:   ['key:Minus','key:NumpadSubtract'],
+  toggleCam:  ['key:KeyC'],
+  switchCam:  ['key:KeyS'],
+  pipSize:    ['key:KeyP'],
+  toggleUI:   ['key:KeyH','key:Escape','nav:back'],
+  mirror:     ['key:KeyM'],
+};
+let bind = store.get('bind', null) || structuredClone(DEFAULT_BIND);
+let lookup = {};
+function rebuildLookup(){
+  lookup = {};
+  for (const a of ACTIONS) for (const id of (bind[a.id] || [])) lookup[id] = a.id;
+}
+rebuildLookup();
+
+function inputLabel(id){
+  const [src, v] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
+  if (src === 'key'){
+    const names = {Space:'Space',Enter:'Enter / OK',ArrowUp:'Arrow ↑',ArrowDown:'Arrow ↓',ArrowLeft:'Arrow ←',ArrowRight:'Arrow →',
+      PageUp:'Page Up',PageDown:'Page Down',AudioVolumeUp:'Volume +',AudioVolumeDown:'Volume −',MediaPlayPause:'Play/Pause',
+      MediaTrackNext:'Next track',MediaTrackPrevious:'Prev track',Escape:'Esc / Back',Equal:'=',Minus:'−',NumpadAdd:'Num +',NumpadSubtract:'Num −'};
+    if (names[v]) return names[v];
+    if (/^Key[A-Z]$/.test(v)) return 'Key ' + v.slice(3);
+    if (/^Digit\d$/.test(v)) return 'Key ' + v.slice(5);
+    if (v.startsWith('#')) return 'Key code ' + v.slice(1);
+    return 'Key ' + v;
+  }
+  if (src === 'pad'){
+    const padNames = {b0:'A / ✕',b1:'B / ○',b2:'X / □',b3:'Y / △',b4:'LB',b5:'RB',b6:'LT',b7:'RT',b8:'Select',b9:'Start',b10:'Stick press',b12:'D-pad ↑',b13:'D-pad ↓',b14:'D-pad ←',b15:'D-pad →',b16:'Home'};
+    let m;
+    if ((m = v.match(/^b(\d+)$/))) return 'Gamepad ' + (padNames[v] || 'button ' + m[1]);
+    if ((m = v.match(/^a(\d+)([+-])$/))){
+      const ax = +m[1], d = m[2];
+      const dir = ax % 2 === 0 ? (d === '+' ? '→' : '←') : (d === '+' ? '↓' : '↑');
+      return 'Stick ' + dir + ' (axis ' + ax + ')';
+    }
+    if ((m = v.match(/^h(\d+)-(\d)$/))) return 'Hat ' + ['↑','↗','→','↘','↓','↙','←','↖'][+m[2]] + ' (axis ' + m[1] + ')';
+  }
+  if (src === 'mouse'){
+    if (v === 'wheel+') return 'Scroll wheel ↓';
+    if (v === 'wheel-') return 'Scroll wheel ↑';
+    if (v.startsWith('move')) return 'Cursor ' + {up:'↑',down:'↓',left:'←',right:'→'}[v.slice(5)];
+    return 'Mouse ' + (['left click','middle click','right click','back button','forward button'][+v.slice(1)] || 'button ' + v.slice(1));
+  }
+  if (id === 'nav:back') return 'Back button / gesture';
+  return id;
+}
+
+/* ---------- settings ---------- */
+const DEF = {fs:44, lh:1.45, side:7, ry:20, marker:true, mirror:false, facing:'user', camId:'', zoom:null, res:'1080', pipMir:true, count:3, autoScroll:true,
+  mouseMove:false, speed:1, camOn:true, pipW:32, pipR:12, pipB:null};
+const S = Object.assign({}, DEF, store.get('set', {}));
+const save = () => store.set('set', S);
+
+const textEl = $('text'), vp = $('viewport');
+function applyText(){
+  const r = document.documentElement.style;
+  r.setProperty('--fs', S.fs + 'px'); r.setProperty('--lh', S.lh);
+  r.setProperty('--side', S.side + '%'); r.setProperty('--ry', S.ry + 'vh');
+  vp.classList.toggle('mir', S.mirror);
+  $('marker').hidden = !S.marker;
+  layout();
+}
+
+/* ---------- script rendering ---------- */
+const SAMPLE = `[INTRO]
+Hey everyone, welcome back to the channel.
+Today I want to show you something I've been building for a while.
+
+[THE PROBLEM]
+Most teleprompter apps are *cluttered*. Too many buttons, tiny text, and they fight with your camera.
+(pause)
+So I made my own.
+
+[HOW IT WORKS]
+The words scroll right under the front camera, so your eyes stay on the lens.
+Your preview sits in the corner, and a little Bluetooth remote runs everything.
+
+[OUTRO]
+If this helped, you know what to do.
+See you in the next one.`;
+const scriptEl = $('script');
+scriptEl.value = store.get('script', SAMPLE);
+scriptEl.addEventListener('input', () => store.set('script', scriptEl.value));
+
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = s => esc(s).replace(/\*([^*]+)\*/g, '<em>$1</em>').replace(/\(([^)]+)\)/g, '<span class="note">($1)</span>');
+function render(){
+  const out = []; let para = [];
+  const flush = () => { if (para.length){ out.push('<p>' + para.map(fmt).join('<br>') + '</p>'); para = []; } };
+  for (const line of scriptEl.value.split('\n')){
+    const m = line.match(/^\s*\[(.+?)\]\s*$/);
+    if (m){ flush(); out.push('<div class="sec" data-name="' + esc(m[1]) + '"><span>' + esc(m[1].toUpperCase()) + '</span></div>'); }
+    else if (!line.trim()) flush();
+    else para.push(line.trim());
+  }
+  flush();
+  textEl.innerHTML = out.join('');
+  layout();
+}
+
+/* ---------- scrolling engine ---------- */
+let pos = 0, maxPos = 0, readY = 0, playing = false, anim = null, lastT = 0, dragging = null;
+function layout(){
+  readY = innerHeight * S.ry / 100;
+  textEl.style.paddingTop = readY + 'px';
+  textEl.style.paddingBottom = (innerHeight - readY) + 'px';
+  maxPos = Math.max(0, textEl.offsetHeight - innerHeight);
+  setPos(pos);
+}
+function setPos(p){ pos = Math.min(maxPos, Math.max(0, p)); textEl.style.transform = 'translate3d(0,' + (-pos) + 'px,0)'; }
+const pxPerSec = () => S.fs * 0.75 * S.speed;
+function animateTo(p, dur = 450){ anim = {from:pos, to:Math.min(maxPos, Math.max(0, p)), t0:performance.now(), dur}; }
+function tick(t){
+  const dt = Math.min(0.1, (t - (lastT || t)) / 1000); lastT = t;
+  if (anim){
+    const k = Math.min(1, (t - anim.t0) / anim.dur), e = 1 - (1 - k) ** 3;
+    setPos(anim.from + (anim.to - anim.from) * e);
+    if (k >= 1) anim = null;
+  } else if (playing && !dragging){
+    setPos(pos + pxPerSec() * dt);
+    if (pos >= maxPos) setPlaying(false);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+function sectionTargets(){ return [...textEl.querySelectorAll('.sec')].map(el => ({el, y: el.offsetTop - readY + el.offsetHeight * 0.2})); }
+function jumpSection(dir){
+  const secs = sectionTargets(); if (!secs.length) return;
+  const cur = anim ? anim.to : pos;
+  const gap = S.fs * S.lh * 0.8;   // ignore a section we're already sitting on
+  let target = dir > 0 ? secs.find(s => s.y > cur + gap) : [...secs].reverse().find(s => s.y < cur - gap);
+  if (!target) target = dir > 0 ? null : {y:0, el:null};
+  if (!target){ toast('Last section'); return; }
+  animateTo(target.y);
+  toast(target.el ? target.el.dataset.name : 'Start');
+}
+
+/* ---------- prompter UI ---------- */
+let uiTimer = 0;
+const toolbar = $('toolbar');
+function showUI(){ toolbar.classList.remove('hide'); clearTimeout(uiTimer); if (playing) uiTimer = setTimeout(() => toolbar.classList.add('hide'), 2500); }
+function setPlaying(v){
+  playing = v;
+  $('playIco').innerHTML = v ? '<path d="M7 4h4v16H7zM14 4h4v16h-4z"/>' : '<path d="M7 4l13 8-13 8z"/>';
+  $('playBtn').setAttribute('aria-label', v ? 'Pause' : 'Play');
+  showUI();
+}
+function setSpeed(v){ S.speed = Math.round(Math.min(5, Math.max(0.2, v)) * 10) / 10; $('spd').textContent = S.speed.toFixed(1) + '×'; save(); }
+let toastT = 0;
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1100); }
+
+const RUN = {
+  playPause(){ setPlaying(!playing); toast(playing ? 'Scrolling' : 'Paused'); },
+  speedUp(){ setSpeed(S.speed + 0.1); toast('Speed ' + S.speed.toFixed(1) + '×'); },
+  speedDown(){ setSpeed(S.speed - 0.1); toast('Speed ' + S.speed.toFixed(1) + '×'); },
+  nextSection(){ jumpSection(1); },
+  prevSection(){ jumpSection(-1); },
+  nudgeDown(){ animateTo((anim ? anim.to : pos) + S.fs * S.lh, 200); },
+  nudgeUp(){ animateTo((anim ? anim.to : pos) - S.fs * S.lh, 200); },
+  record(){ toggleRecord(); },
+  toTop(){ setPlaying(false); animateTo(0, 500); toast('Back to start'); },
+  fontUp(){ changeFont(2); },
+  fontDown(){ changeFont(-2); },
+  switchCam(){ switchCam(); },
+  toggleCam(){ S.camOn = !S.camOn; save(); applyPip(); toast(S.camOn ? 'Preview on' : 'Preview off'); },
+  pipSize(){ const sizes = [24, 32, 45, 60]; S.pipW = sizes[(sizes.indexOf(S.pipW) + 1) % sizes.length]; save(); applyPip(); },
+  toggleUI(){ toolbar.classList.contains('hide') ? showUI() : (clearTimeout(uiTimer), toolbar.classList.add('hide')); },
+  mirror(){ S.mirror = !S.mirror; save(); applyText(); syncForm(); },
+};
+function changeFont(d){
+  const ratio = maxPos ? pos / maxPos : 0;
+  S.fs = Math.min(96, Math.max(22, S.fs + d)); save(); applyText(); setPos(ratio * maxPos); toast('Text ' + S.fs); syncForm();
+}
+
+$('playBtn').onclick = () => RUN.playPause();
+$('fastBtn').onclick = () => RUN.speedUp();
+$('slowBtn').onclick = () => RUN.speedDown();
+$('recBtn').onclick = () => toggleRecord();
+$('camBtn').onclick = () => RUN.toggleCam();
+$('backBtn').onclick = () => history.back();
+toolbar.addEventListener('pointerdown', showUI);
+
+// touch drag & tap on the text
+vp.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && lookup['mouse:b' + e.button]) return;
+  dragging = {y:e.clientY, p:pos, t:performance.now(), moved:false}; anim = null;
+  vp.setPointerCapture(e.pointerId);
+});
+vp.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dy = e.clientY - dragging.y;
+  if (Math.abs(dy) > 8) dragging.moved = true;
+  if (dragging.moved) setPos(dragging.p - dy);
+});
+const endDrag = () => {
+  if (dragging && !dragging.moved && performance.now() - dragging.t < 350) RUN.toggleUI();
+  dragging = null;
+};
+vp.addEventListener('pointerup', endDrag);
+vp.addEventListener('pointercancel', () => dragging = null);
+
+/* ---------- screens & navigation ---------- */
+let wake = null;
+async function keepAwake(){ try{ wake = await navigator.wakeLock?.request('screen') }catch{} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('prompter').classList.contains('on')) keepAwake(); });
+
+function openPrompter(){
+  $('editor').classList.remove('on'); $('prompter').classList.add('on');
+  render(); setPos(0); setSpeed(S.speed); setPlaying(false); applyPip();
+  history.pushState({p:1}, '');
+  keepAwake();
+  if (S.camOn) startCam();
+  document.documentElement.requestFullscreen?.().catch(() => {});
+}
+function closePrompter(){
+  if (rec) stopRecord();
+  setPlaying(false);
+  $('prompter').classList.remove('on'); $('editor').classList.add('on');
+  stopCam(); wake?.release?.(); wake = null;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+$('startBtn').onclick = openPrompter;
+addEventListener('popstate', () => {
+  if (anySheetOpen()){ closeSheets(); if ($('prompter').classList.contains('on')) history.pushState({p:1}, ''); return; }
+  if (!$('prompter').classList.contains('on')) return;
+  if (lookup['nav:back'] && !closingByButton){ history.pushState({p:1}, ''); handleInput('nav:back'); return; }
+  closingByButton = false;
+  closePrompter();
+});
+let closingByButton = false;
+$('backBtn').onclick = () => { closingByButton = true; history.back(); };
+addEventListener('resize', layout);
+
+/* ---------- camera ---------- */
+let stream = null;
+const cam = $('cam'), pip = $('pip');
+let curFacing = 'user', cams = [];
+async function startCam(retry = true){
+  stopCam();
+  $('camMsg').textContent = 'Starting camera…'; $('camMsg').hidden = false;
+  const h = +S.res, w = Math.round(h * 16 / 9);
+  const video = {width:{ideal:w}, height:{ideal:h}, frameRate:{ideal:30}};
+  if (S.camId) video.deviceId = {exact:S.camId}; else video.facingMode = S.facing;
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({video, audio:{echoCancellation:true, noiseSuppression:true}});
+  }catch(err){
+    stream = null;
+    if (S.camId && retry){ S.camId = ''; save(); return startCam(false); }   // saved lens gone: fall back to auto
+    $('camMsg').textContent = location.protocol === 'https:' || location.hostname === 'localhost'
+      ? 'Camera blocked: allow camera & mic for this site' : 'Camera needs an https:// link';
+    return;
+  }
+  cam.srcObject = stream;
+  $('camMsg').hidden = true;
+  const track = stream.getVideoTracks()[0], set = track.getSettings ? track.getSettings() : {};
+  curFacing = set.facingMode || (/front|user/i.test(track.label) ? 'user' : /back|rear|environment/i.test(track.label) ? 'environment' : S.facing);
+  applyPip();
+  await listCams(set.deviceId);
+  setupZoom(track);
+}
+// friendly names for every lens the phone exposes
+async function listCams(activeId){
+  try{
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    let f = 0, b = 0, o = 0;
+    cams = devs.map(d => {
+      const front = /front|user|facetime/i.test(d.label), back = /back|rear|environment/i.test(d.label);
+      const label = front ? 'Front' + (f++ ? ' ' + f : '') : back ? (b++ ? 'Back, lens ' + b : 'Back, main lens') : (d.label || 'Camera ' + (++o));
+      return {id:d.deviceId, label, front};
+    });
+    cams.sort((x, y) => y.front - x.front);   // front first, then back lenses in order
+  }catch{ cams = []; }
+  const sel = $('optCam');
+  sel.innerHTML = '<option value="auto:user">Front (recommended)</option><option value="auto:environment">Back, auto</option>' +
+    cams.filter(c => c.id).map(c => '<option value="' + esc(c.id) + '">' + esc(c.label) + '</option>').join('');
+  sel.value = S.camId || 'auto:' + S.facing;
+  if (sel.value === '') sel.value = 'auto:' + S.facing;
+  const active = cams.find(c => c.id === activeId);
+  $('camInfo').dataset.lens = active ? active.label : '';
+}
+function setupZoom(track){
+  const caps = track.getCapabilities ? track.getCapabilities() : {}, z = caps.zoom, row = $('zoomRow'), inp = $('optZoom');
+  if (!z || z.max <= z.min){ row.hidden = true; return; }
+  row.hidden = false;
+  inp.min = z.min; inp.max = z.max; inp.step = z.step || 0.1;
+  const cur = track.getSettings().zoom ?? z.min;
+  const want = S.zoom != null && S.zoom >= z.min && S.zoom <= z.max ? S.zoom : cur;
+  inp.value = want; $('oZoom').textContent = (+want).toFixed(1) + '×';
+  if (want !== cur) track.applyConstraints({advanced:[{zoom:want}]}).catch(() => {});
+}
+$('optZoom').addEventListener('input', e => {
+  const v = +e.target.value; S.zoom = v; save(); $('oZoom').textContent = v.toFixed(1) + '×';
+  stream?.getVideoTracks()[0]?.applyConstraints({advanced:[{zoom:v}]}).catch(() => {});
+});
+$('optCam').addEventListener('change', e => {
+  const v = e.target.value;
+  if (v.startsWith('auto:')){ S.facing = v.slice(5); S.camId = ''; } else S.camId = v;
+  S.zoom = null; save();
+  if (rec){ toast('Stop recording to switch camera'); return; }
+  if (S.camOn || stream) startCam();
+});
+async function switchCam(){
+  if (rec){ toast('Stop recording to switch camera'); return; }
+  const list = cams.filter(c => c.id);
+  if (list.length < 2){                                     // no lens list yet: flip front/back
+    S.facing = curFacing === 'user' ? 'environment' : 'user'; S.camId = '';
+  } else {
+    const curId = stream?.getVideoTracks()[0]?.getSettings?.().deviceId;
+    const i = list.findIndex(c => c.id === curId);
+    S.camId = list[(i + 1) % list.length].id;
+  }
+  S.zoom = null; save();
+  S.camOn = true; await startCam();
+  toast($('camInfo').dataset.lens || (curFacing === 'user' ? 'Front camera' : 'Back camera'));
+}
+function stopCam(){ stream?.getTracks().forEach(t => t.stop()); stream = null; cam.srcObject = null; }
+cam.addEventListener('loadedmetadata', () => {
+  document.documentElement.style.setProperty('--par', cam.videoWidth + '/' + cam.videoHeight);
+  $('camInfo').textContent = ($('camInfo').dataset.lens ? $('camInfo').dataset.lens + ' · ' : '') + cam.videoWidth + '×' + cam.videoHeight;
+});
+function applyPip(){
+  pip.hidden = !S.camOn;
+  document.documentElement.style.setProperty('--pw', S.pipW + 'vw');
+  cam.classList.toggle('mir', S.pipMir && curFacing === 'user');
+  pip.style.right = S.pipR + 'px';
+  pip.style.bottom = S.pipB == null ? '' : S.pipB + 'px';
+}
+// drag the preview; tap to resize, double-tap to switch camera
+let pipTap = 0;
+pip.addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  const r = pip.getBoundingClientRect();
+  const d = {x:e.clientX, y:e.clientY, r:innerWidth - r.right, b:innerHeight - r.bottom, moved:false, t:performance.now()};
+  pip.setPointerCapture(e.pointerId);
+  const move = ev => {
+    const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+    if (Math.abs(dx) + Math.abs(dy) > 8) d.moved = true;
+    if (!d.moved) return;
+    S.pipR = Math.min(innerWidth - r.width, Math.max(0, d.r - dx));
+    S.pipB = Math.min(innerHeight - r.height, Math.max(0, d.b - dy));
+    applyPip();
+  };
+  const up = () => {
+    pip.removeEventListener('pointermove', move); pip.removeEventListener('pointerup', up);
+    if (!d.moved && performance.now() - d.t < 350){
+      if (pipTap){ clearTimeout(pipTap); pipTap = 0; switchCam(); }
+      else pipTap = setTimeout(() => { pipTap = 0; RUN.pipSize(); }, 280);
+    } else save();
+  };
+  pip.addEventListener('pointermove', move); pip.addEventListener('pointerup', up);
+});
+
+/* ---------- recording ---------- */
+let rec = null, chunks = [], recStart = 0, recTimer = 0, counting = null, lastBlob = null, lastExt = 'webm';
+function pickMime(){
+  const list = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,opus','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  return list.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+async function toggleRecord(){
+  if (counting){ clearInterval(counting); counting = null; $('countdown').hidden = true; toast('Cancelled'); return; }
+  if (rec){ stopRecord(); return; }
+  if (!stream){ S.camOn = true; applyPip(); await startCam(); }
+  if (!stream){ toast('No camera'); return; }
+  let n = +S.count;
+  if (n > 0){
+    setPlaying(false);
+    const cd = $('countdown'); cd.hidden = false; cd.textContent = n;
+    counting = setInterval(() => {
+      n--;
+      if (n <= 0){ clearInterval(counting); counting = null; cd.hidden = true; beginRecord(); }
+      else cd.textContent = n;
+    }, 1000);
+  } else beginRecord();
+}
+function beginRecord(){
+  const mimeType = pickMime();
+  lastExt = mimeType.includes('mp4') ? 'mp4' : 'webm';
+  try{ rec = new MediaRecorder(stream, {mimeType, videoBitsPerSecond: +S.res >= 2160 ? 30e6 : +S.res >= 1080 ? 10e6 : 5e6}); }
+  catch{ rec = new MediaRecorder(stream); }
+  chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => { lastBlob = new Blob(chunks, {type: rec?.mimeType || mimeType || 'video/webm'}); rec = null; openReview(); };
+  rec.start(1000);
+  recStart = Date.now();
+  $('recBadge').hidden = false; $('recBtn').classList.add('on'); pip.classList.add('rec');
+  recTimer = setInterval(() => {
+    const s = Math.floor((Date.now() - recStart) / 1000);
+    $('recTime').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }, 250);
+  if (S.autoScroll) setPlaying(true);
+}
+function stopRecord(){
+  if (!rec) return;
+  rec.stop(); setPlaying(false);
+  clearInterval(recTimer); $('recBadge').hidden = true; $('recTime').textContent = '00:00';
+  $('recBtn').classList.remove('on'); pip.classList.remove('rec');
+}
+function fileName(){
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return 'take-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.' + lastExt;
+}
+let revUrl = '';
+function openReview(){
+  if (!lastBlob) return;
+  URL.revokeObjectURL(revUrl); revUrl = URL.createObjectURL(lastBlob);
+  $('revVid').src = revUrl;
+  $('revInfo').textContent = (lastBlob.size / 1048576).toFixed(1) + ' MB · ' + lastExt.toUpperCase();
+  $('shareBtn').hidden = !(navigator.canShare && navigator.canShare({files:[new File([lastBlob], fileName(), {type:lastBlob.type})]}));
+  openSheet('review');
+}
+$('saveBtn').onclick = () => {
+  const a = document.createElement('a'); a.href = revUrl; a.download = fileName(); document.body.appendChild(a); a.click(); a.remove();
+  toast('Saved to Downloads');
+};
+$('shareBtn').onclick = async () => {
+  try{ await navigator.share({files:[new File([lastBlob], fileName(), {type:lastBlob.type})]}); }catch{}
+};
+$('discardBtn').onclick = () => {
+  if ($('discardBtn').dataset.sure){ lastBlob = null; $('revVid').removeAttribute('src'); closeSheets(); delete $('discardBtn').dataset.sure; $('discardBtn').textContent = 'Discard'; return; }
+  $('discardBtn').dataset.sure = 1; $('discardBtn').textContent = 'Tap again to delete this take';
+  setTimeout(() => { delete $('discardBtn').dataset.sure; $('discardBtn').textContent = 'Discard'; }, 3000);
+};
+
+/* ---------- sheets ---------- */
+const anySheetOpen = () => !!document.querySelector('.sheet.on');
+function openSheet(id){ $(id).classList.add('on'); if (id === 'settings') renderActions(); }
+function closeSheets(){ document.querySelectorAll('.sheet.on').forEach(s => s.classList.remove('on')); $('revVid').pause(); }
+$('setBtn1').onclick = $('setBtn2').onclick = () => { setPlaying(false); openSheet('settings'); };
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeSheets);
+document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s && s.id !== 'review') closeSheets(); }));
+
+// settings form
+const F = {optFs:['fs',v=>+v,'oFs',v=>v],optLh:['lh',v=>+v,'oLh',v=>(+v).toFixed(2)],optSide:['side',v=>+v,'oSide',v=>v+'%'],optRy:['ry',v=>+v,'oRy',v=>v+'%']};
+const CHK = {optMarker:'marker',optMirror:'mirror',optPipMir:'pipMir',optAutoScroll:'autoScroll',optMouseMove:'mouseMove'};
+const SEL = {optRes:'res',optCount:'count'};
+function syncForm(){
+  for (const [id, [k,, o, f]] of Object.entries(F)){ $(id).value = S[k]; $(o).textContent = f(S[k]); }
+  for (const [id, k] of Object.entries(CHK)) $(id).checked = S[k];
+  for (const [id, k] of Object.entries(SEL)) $(id).value = S[k];
+}
+for (const [id, [k, p, o, f]] of Object.entries(F)) $(id).addEventListener('input', e => { S[k] = p(e.target.value); $(o).textContent = f(S[k]); save(); applyText(); });
+for (const [id, k] of Object.entries(CHK)) $(id).addEventListener('change', e => { S[k] = e.target.checked; save(); applyText(); applyPip(); });
+for (const [id, k] of Object.entries(SEL)) $(id).addEventListener('change', e => {
+  S[k] = e.target.value; save();
+  if (k === 'res' && stream && !rec) startCam();
+  applyPip();
+});
+syncForm(); applyText();
+
+/* ---------- remote: binding UI ---------- */
+function renderActions(){
+  $('actions').innerHTML = ACTIONS.map(a => {
+    const ids = bind[a.id] || [];
+    return '<div class="act"><div class="act-h"><strong>' + esc(a.label) + '</strong><button class="add" data-learn="' + a.id + '">+ Assign</button></div><div class="chips">' +
+      (ids.length ? ids.map(id => '<span class="chip" data-id="' + esc(id) + '">' + esc(inputLabel(id)) + '<button data-rm="' + a.id + '" data-id="' + esc(id) + '" aria-label="Remove">×</button></span>').join('')
+                  : '<span class="none">No button</span>') + '</div></div>';
+  }).join('');
+}
+$('actions').addEventListener('click', e => {
+  const l = e.target.closest('[data-learn]'), r = e.target.closest('[data-rm]');
+  if (l) startLearn(l.dataset.learn);
+  if (r){ bind[r.dataset.rm] = bind[r.dataset.rm].filter(x => x !== r.dataset.id); saveBind(); }
+});
+function saveBind(){ store.set('bind', bind); rebuildLookup(); renderActions(); }
+$('resetBind').onclick = () => { bind = structuredClone(DEFAULT_BIND); saveBind(); };
+
+let learning = null, learnLock = 0;
+function startLearn(actId){
+  learning = actId; learnLock = performance.now() + 250;
+  $('learnTitle').textContent = 'Button for: ' + ACT[actId].label;
+  $('learnRes').textContent = '';
+  $('learn').classList.add('on');
+}
+function stopLearn(){ learning = null; $('learn').classList.remove('on'); }
+$('learnCancel').addEventListener('click', stopLearn);
+function assign(id){
+  if (performance.now() < learnLock) return;
+  const prev = lookup[id];
+  for (const k in bind) bind[k] = bind[k].filter(x => x !== id);
+  (bind[learning] ||= []).push(id);
+  $('learnRes').textContent = inputLabel(id) + (prev && prev !== learning ? '  (moved from “' + ACT[prev].label + '”)' : '') + ' ✓';
+  saveBind();
+  learnLock = Infinity;
+  setTimeout(stopLearn, 900);
+}
+
+/* ---------- remote: unified input ---------- */
+let testerT = 0;
+function showTester(id){
+  const t = $('tester'), act = lookup[id];
+  t.innerHTML = '<b>' + esc(inputLabel(id)) + '</b><span>' + (act ? '→ ' + esc(ACT[act].label) : 'Not assigned yet') + ' · ' + esc(id) + '</span>';
+  t.classList.add('flash'); clearTimeout(testerT); testerT = setTimeout(() => t.classList.remove('flash'), 300);
+  document.querySelectorAll('.chip.flash').forEach(c => c.classList.remove('flash'));
+  document.querySelectorAll('.chip').forEach(c => { if (c.dataset.id === id) c.classList.add('flash'); });
+}
+// returns true if the input was used
+function handleInput(id, isRepeat = false){
+  showTester(id);
+  if (learning){ if (!isRepeat) assign(id); return true; }
+  const act = lookup[id];
+  if (!act) return false;
+  if (!$('prompter').classList.contains('on') || anySheetOpen()) return false;
+  if (isRepeat && !ACT[act].repeat) return true;
+  RUN[act]();
+  if (act !== 'toggleUI') showUI();
+  return true;
+}
+const typing = t => t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/range|checkbox/.test(t.type)) || t.tagName === 'SELECT');
+
+// keyboard-style remotes (most page turners, selfie remotes, media remotes)
+addEventListener('keydown', e => {
+  if (typing(e.target) && !learning) return;
+  const code = e.code && e.code !== 'Unidentified' ? e.code : (e.key && e.key !== 'Unidentified' ? e.key : '#' + e.keyCode);
+  const id = 'key:' + code;
+  const promptOn = $('prompter').classList.contains('on') && !anySheetOpen();
+  if (learning){ if (code === 'Escape' && !e.repeat){} e.preventDefault(); handleInput(id, e.repeat); return; }
+  // in settings, let normal keyboard use work but still show the tester
+  if (!promptOn){ showTester(id); return; }
+  if (handleInput(id, e.repeat)) e.preventDefault();
+}, true);
+
+// mouse-style remotes (buttons, wheel, stick that moves a cursor)
+addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'mouse') return;
+  if (learning){
+    if (e.target.closest('#learnCancel')) return;
+    e.preventDefault(); handleInput('mouse:b' + e.button); return;
+  }
+  if (e.target.closest('button,input,select,textarea,.sheet,#pip,#toolbar')) return;
+  if (handleInput('mouse:b' + e.button)) e.preventDefault();
+}, true);
+addEventListener('contextmenu', e => { if (learning || lookup['mouse:b2']) e.preventDefault(); });
+let wheelT = 0;
+addEventListener('wheel', e => {
+  if (!learning && (anySheetOpen() || !$('prompter').classList.contains('on'))) return;
+  e.preventDefault();
+  const now = performance.now(); if (now - wheelT < 120) return; wheelT = now;
+  if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) handleInput(e.deltaY > 0 ? 'mouse:wheel+' : 'mouse:wheel-');
+}, {passive:false});
+let mv = {x:0, y:0, t:0, fired:0};
+addEventListener('mousemove', e => {
+  if (!S.mouseMove && !(learning && S.mouseMove)) return;
+  const now = performance.now();
+  if (now - mv.t > 150){ mv.x = 0; mv.y = 0; }
+  mv.t = now; mv.x += e.movementX || 0; mv.y += e.movementY || 0;
+  if (now - mv.fired < 280) return;
+  const ax = Math.abs(mv.x), ay = Math.abs(mv.y);
+  if (Math.max(ax, ay) < 45) return;
+  const dir = ay > ax ? (mv.y > 0 ? 'down' : 'up') : (mv.x > 0 ? 'right' : 'left');
+  mv.fired = now; mv.x = mv.y = 0;
+  handleInput('mouse:move-' + dir, false);
+});
+
+// gamepad-style remotes (joystick remotes, game controllers)
+const padState = {};
+const HOLD = 420, REP = 160;
+function held(st, key, pressed, id, t){
+  const s = st[key] || (st[key] = {on:false, t0:0, last:0});
+  if (pressed && !s.on){ s.on = true; s.t0 = s.last = t; handleInput(id); }
+  else if (pressed && s.on && t - s.t0 > HOLD && t - s.last > REP){ s.last = t; handleInput(id, true); }
+  else if (!pressed) s.on = false;
+}
+function pollPads(t){
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const gp of pads){
+    if (!gp) continue;
+    const st = padState[gp.index] || (padState[gp.index] = {hats:{}});
+    gp.buttons.forEach((b, i) => held(st, 'b' + i, b.pressed || b.value > 0.5, 'pad:b' + i, t));
+    gp.axes.forEach((v, i) => {
+      if (Math.abs(v) > 1.05) st.hats[i] = true;             // hat switches rest at ~1.28
+      if (st.hats[i]){
+        const k = Math.abs(v) <= 1.05 ? Math.round((v + 1) * 3.5) % 8 : -1;
+        for (let j = 0; j < 8; j++) held(st, 'h' + i + '-' + j, k === j, 'pad:h' + i + '-' + j, t);
+        return;
+      }
+      held(st, 'a' + i + '+', v > 0.6, 'pad:a' + i + '+', t);
+      held(st, 'a' + i + '-', v < -0.6, 'pad:a' + i + '-', t);
+    });
+  }
+}
+setInterval(() => pollPads(performance.now()), 25);
+addEventListener('gamepadconnected', e => toast('Remote connected: ' + (e.gamepad.id.split('(')[0].trim() || 'gamepad')));
+}
+</script>
+</body>
+</html>
