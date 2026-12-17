@@ -65,6 +65,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #pip.rec{border-color:var(--rec)}
 #pip video{width:100%;height:100%;object-fit:cover;display:block}
 #pip video.mir{transform:scaleX(-1)}
+#pip canvas{width:100%;height:100%;object-fit:cover;display:block;position:absolute;inset:0}
+#pip canvas.mir{transform:scaleX(-1)}
+#pip video.under{position:absolute;opacity:0}
+#meter{position:absolute;left:5px;top:8px;bottom:8px;width:4px;border-radius:2px;background:rgba(255,255,255,.18);display:flex;align-items:flex-end;overflow:hidden}
+#meter i,#micMeter i{display:block;background:#34c759;border-radius:2px}
+#meter i{width:100%;height:0}
+#meter i.hot,#micMeter i.hot{background:var(--rec)}
+#micMeter{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+#micMeter i{height:100%;width:0}
+#fullTop,#fullBar{display:none}
+#pip.full{inset:0;right:0!important;bottom:0!important;width:auto;aspect-ratio:auto;border-radius:0;border:0;z-index:15}
+#pip.full video,#pip.full canvas{object-fit:contain}
+#pip.full #meter{left:12px;top:calc(60px + var(--safe-t));bottom:calc(100px + var(--safe-b));width:6px}
+#pip.full #fullTop{display:block;position:absolute;top:calc(12px + var(--safe-t));left:12px;right:12px;text-align:center}
+#fullTop span{display:inline-block;background:rgba(0,0,0,.6);padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600}
+#pip.full #fullBar{display:flex;gap:8px;position:absolute;left:12px;right:12px;bottom:calc(16px + var(--safe-b));justify-content:center;flex-wrap:wrap}
+#fullBar .ghost{background:rgba(0,0,0,.6);border-color:rgba(255,255,255,.25);flex:1;max-width:160px}
 #pip .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-size:12px;color:var(--dim);padding:8px}
 #toast{position:absolute;left:50%;top:calc(14px + var(--safe-t));transform:translate(-50%,-10px);background:rgba(0,0,0,.75);padding:8px 16px;border-radius:999px;
   font-weight:600;font-size:15px;opacity:0;transition:.2s;pointer-events:none;z-index:7;white-space:nowrap}
@@ -129,7 +146,18 @@ select{max-width:60%;background:var(--bg);color:var(--ink);border:1px solid var(
   <div id="viewport"><div id="text"></div></div>
   <div id="fade"></div>
   <div id="marker"></div>
-  <div id="pip"><video id="cam" playsinline muted autoplay></video><div class="msg" id="camMsg">Camera off</div></div>
+  <div id="pip">
+    <video id="cam" playsinline muted autoplay></video>
+    <canvas id="fx" hidden></canvas>
+    <div class="msg" id="camMsg">Camera off</div>
+    <div id="meter"><i id="meterFill"></i></div>
+    <div id="fullTop"><span id="fullInfo"></span></div>
+    <div id="fullBar">
+      <button class="ghost" id="fullSwitch">Switch</button>
+      <button class="ghost" id="fullBlur">Blur: off</button>
+      <button class="ghost" id="fullClose">Done</button>
+    </div>
+  </div>
   <div id="recBadge" hidden><i></i><span id="recTime">00:00</span></div>
   <div id="toast"></div>
   <nav id="toolbar">
@@ -163,10 +191,19 @@ select{max-width:60%;background:var(--bg);color:var(--ink);border:1px solid var(
   <div class="row"><label for="optMarker">Show reading marker</label><input type="checkbox" id="optMarker"></div>
   <div class="row"><label for="optMirror">Mirror text (for a glass rig)</label><input type="checkbox" id="optMirror"></div>
 
+  <h3>Microphone</h3>
+  <div class="row"><label for="optMic">Mic</label><select id="optMic"><option value="">Phone default</option></select></div>
+  <div class="row"><label>Level</label><div id="micMeter"><i id="micMeterFill"></i></div><button class="ghost" id="micRefresh" style="height:36px">Refresh</button></div>
+  <div class="row"><label for="optMicClean">Phone noise &amp; echo clean-up<br><span class="small">Turn off for a wireless mic: it has its own, and sounds better raw</span></label><input type="checkbox" id="optMicClean"></div>
+  <p class="small" id="micInfo">Connect your mic, then open the prompter once so the app can see it.</p>
+
   <h3>Camera &amp; recording</h3>
   <div class="row"><label for="optCam">Camera</label><select id="optCam"><option value="auto:user">Front (recommended)</option><option value="auto:environment">Back, main lens</option></select></div>
   <div class="row" id="zoomRow" hidden><label for="optZoom">Zoom</label><input type="range" id="optZoom"><output id="oZoom"></output></div>
-  <p class="small">More lenses appear in the list once the camera is allowed. Double-tap the preview to switch camera.</p>
+  <p class="small">More lenses appear in the list once the camera is allowed. Double-tap the preview for a full-screen view.</p>
+  <div class="row"><label for="optBlur">Background blur</label><input type="checkbox" id="optBlur"></div>
+  <div class="row" id="blurAmtRow" hidden><label for="optBlurAmt">Blur strength</label><input type="range" id="optBlurAmt" min="8" max="48" step="2"><output id="oBlurAmt"></output></div>
+  <p class="small" id="blurInfo"></p>
   <div class="row"><label for="optRes">Quality</label><select id="optRes"><option value="1080">1080p</option><option value="720">720p</option><option value="2160">4K (if supported)</option></select></div>
   <div class="row"><label for="optPipMir">Mirror preview</label><input type="checkbox" id="optPipMir"></div>
   <div class="row"><label for="optCount">Countdown</label><select id="optCount"><option value="0">Off</option><option value="3">3 s</option><option value="5">5 s</option></select></div>
@@ -215,6 +252,8 @@ const ACTIONS = [
   {id:'fontDown',   label:'Smaller text', repeat:true},
   {id:'toggleCam',  label:'Show / hide camera preview'},
   {id:'switchCam',  label:'Switch camera'},
+  {id:'fullPreview',label:'Full-screen camera view'},
+  {id:'toggleBlur', label:'Background blur on / off'},
   {id:'pipSize',    label:'Change preview size'},
   {id:'toggleUI',   label:'Show / hide toolbar'},
   {id:'mirror',     label:'Mirror text'},
@@ -234,6 +273,8 @@ const DEFAULT_BIND = {
   fontDown:   ['key:Minus','key:NumpadSubtract'],
   toggleCam:  ['key:KeyC'],
   switchCam:  ['key:KeyS'],
+  fullPreview:['key:KeyF'],
+  toggleBlur: ['key:KeyB'],
   pipSize:    ['key:KeyP'],
   toggleUI:   ['key:KeyH','key:Escape','nav:back'],
   mirror:     ['key:KeyM'],
@@ -280,7 +321,7 @@ function inputLabel(id){
 }
 
 /* ---------- settings ---------- */
-const DEF = {fs:44, lh:1.45, side:7, ry:20, marker:true, mirror:false, facing:'user', camId:'', zoom:null, res:'1080', pipMir:true, count:3, autoScroll:true,
+const DEF = {fs:44, lh:1.45, side:7, ry:20, marker:true, mirror:false, facing:'user', camId:'', zoom:null, blur:false, blurAmt:24, micId:'', micClean:true, res:'1080', pipMir:true, count:3, autoScroll:true,
   mouseMove:false, speed:1, camOn:true, pipW:32, pipR:12, pipB:null};
 const S = Object.assign({}, DEF, store.get('set', {}));
 const save = () => store.set('set', S);
@@ -397,6 +438,11 @@ const RUN = {
   fontUp(){ changeFont(2); },
   fontDown(){ changeFont(-2); },
   switchCam(){ switchCam(); },
+  fullPreview(){ toggleFull(); },
+  toggleBlur(){
+    if (rec){ toast('Stop recording to change blur'); return; }
+    S.blur = !S.blur; save(); syncForm(); toast(S.blur ? 'Blur on' : 'Blur off'); applyBlur();
+  },
   toggleCam(){ S.camOn = !S.camOn; save(); applyPip(); toast(S.camOn ? 'Preview on' : 'Preview off'); },
   pipSize(){ const sizes = [24, 32, 45, 60]; S.pipW = sizes[(sizes.indexOf(S.pipW) + 1) % sizes.length]; save(); applyPip(); },
   toggleUI(){ toolbar.classList.contains('hide') ? showUI() : (clearTimeout(uiTimer), toolbar.classList.add('hide')); },
@@ -451,7 +497,7 @@ function closePrompter(){
   if (rec) stopRecord();
   setPlaying(false);
   $('prompter').classList.remove('on'); $('editor').classList.add('on');
-  stopCam(); wake?.release?.(); wake = null;
+  toggleFull(false); stopCam(); stopMic(); wake?.release?.(); wake = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 $('startBtn').onclick = openPrompter;
@@ -468,7 +514,7 @@ addEventListener('resize', layout);
 
 /* ---------- camera ---------- */
 let stream = null;
-const cam = $('cam'), pip = $('pip');
+const cam = $('cam'), pip = $('pip'), fx = $('fx');
 let curFacing = 'user', cams = [];
 async function startCam(retry = true){
   stopCam();
@@ -477,12 +523,12 @@ async function startCam(retry = true){
   const video = {width:{ideal:w}, height:{ideal:h}, frameRate:{ideal:30}};
   if (S.camId) video.deviceId = {exact:S.camId}; else video.facingMode = S.facing;
   try{
-    stream = await navigator.mediaDevices.getUserMedia({video, audio:{echoCancellation:true, noiseSuppression:true}});
+    stream = await navigator.mediaDevices.getUserMedia({video});
   }catch(err){
     stream = null;
     if (S.camId && retry){ S.camId = ''; save(); return startCam(false); }   // saved lens gone: fall back to auto
     $('camMsg').textContent = location.protocol === 'https:' || location.hostname === 'localhost'
-      ? 'Camera blocked: allow camera & mic for this site' : 'Camera needs an https:// link';
+      ? 'Camera blocked: allow camera for this site' : 'Camera needs an https:// link';
     return;
   }
   cam.srcObject = stream;
@@ -492,6 +538,8 @@ async function startCam(retry = true){
   applyPip();
   await listCams(set.deviceId);
   setupZoom(track);
+  applyBlur();
+  if (!micStream) startMic();
 }
 // friendly names for every lens the phone exposes
 async function listCams(activeId){
@@ -548,26 +596,52 @@ async function switchCam(){
   S.camOn = true; await startCam();
   toast($('camInfo').dataset.lens || (curFacing === 'user' ? 'Front camera' : 'Back camera'));
 }
-function stopCam(){ stream?.getTracks().forEach(t => t.stop()); stream = null; cam.srcObject = null; }
+function stopCam(){ stopFx(); stream?.getTracks().forEach(t => t.stop()); stream = null; cam.srcObject = null; }
 cam.addEventListener('loadedmetadata', () => {
   document.documentElement.style.setProperty('--par', cam.videoWidth + '/' + cam.videoHeight);
   $('camInfo').textContent = ($('camInfo').dataset.lens ? $('camInfo').dataset.lens + ' · ' : '') + cam.videoWidth + '×' + cam.videoHeight;
+  updateFullInfo();
 });
 function applyPip(){
-  pip.hidden = !S.camOn;
+  pip.hidden = !S.camOn && !pip.classList.contains('full');
   document.documentElement.style.setProperty('--pw', S.pipW + 'vw');
-  cam.classList.toggle('mir', S.pipMir && curFacing === 'user');
+  const mir = S.pipMir && curFacing === 'user';
+  cam.classList.toggle('mir', mir); fx.classList.toggle('mir', mir);
   pip.style.right = S.pipR + 'px';
   pip.style.bottom = S.pipB == null ? '' : S.pipB + 'px';
 }
-// drag the preview; tap to resize, double-tap to switch camera
+
+/* ---------- full-screen camera view ---------- */
+function toggleFull(force){
+  const on = force ?? !pip.classList.contains('full');
+  if (on && !S.camOn){ S.camOn = true; save(); }
+  pip.classList.toggle('full', on);
+  applyPip();
+  if (on){ setPlaying(false); if (!stream) startCam(); updateFullInfo(); }
+}
+function updateFullInfo(){
+  const parts = [$('camInfo').dataset.lens || (curFacing === 'user' ? 'Front' : 'Back')];
+  if (cam.videoWidth) parts.push(cam.videoWidth + '×' + cam.videoHeight);
+  if (blurMode !== 'off') parts.push('blur ' + (blurMode === 'native' ? '(phone)' : 'on'));
+  if (micLabel) parts.push('Mic: ' + micLabel);
+  $('fullInfo').textContent = parts.join(' · ');
+  $('fullBlur').textContent = S.blur ? 'Blur: on' : 'Blur: off';
+}
+$('fullSwitch').onclick = e => { e.stopPropagation(); switchCam(); };
+$('fullBlur').onclick = e => { e.stopPropagation(); RUN.toggleBlur(); };
+$('fullClose').onclick = e => { e.stopPropagation(); toggleFull(false); };
+['pointerdown','pointerup'].forEach(t => $('fullBar').addEventListener(t, e => e.stopPropagation()));
+
+// drag the preview; tap to resize, double-tap for full-screen view
 let pipTap = 0;
 pip.addEventListener('pointerdown', e => {
   e.stopPropagation();
+  const full = pip.classList.contains('full');
   const r = pip.getBoundingClientRect();
   const d = {x:e.clientX, y:e.clientY, r:innerWidth - r.right, b:innerHeight - r.bottom, moved:false, t:performance.now()};
   pip.setPointerCapture(e.pointerId);
   const move = ev => {
+    if (full) return;
     const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
     if (Math.abs(dx) + Math.abs(dy) > 8) d.moved = true;
     if (!d.moved) return;
@@ -578,12 +652,170 @@ pip.addEventListener('pointerdown', e => {
   const up = () => {
     pip.removeEventListener('pointermove', move); pip.removeEventListener('pointerup', up);
     if (!d.moved && performance.now() - d.t < 350){
-      if (pipTap){ clearTimeout(pipTap); pipTap = 0; switchCam(); }
-      else pipTap = setTimeout(() => { pipTap = 0; RUN.pipSize(); }, 280);
+      if (pipTap){ clearTimeout(pipTap); pipTap = 0; toggleFull(); }
+      else pipTap = setTimeout(() => { pipTap = 0; if (!pip.classList.contains('full')) RUN.pipSize(); }, 280);
     } else save();
   };
   pip.addEventListener('pointermove', move); pip.addEventListener('pointerup', up);
 });
+
+/* ---------- background blur ---------- */
+// Uses the phone's own blur when the browser offers it, otherwise an on-device AI person cut-out.
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3';
+const SEG_MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
+let seg = null, segP = null, blurMode = 'off', fxRun = false, fxStream = null, lastTs = 0, lastVT = -1;
+const fctx = fx.getContext('2d');
+const small = document.createElement('canvas'), sctx = small.getContext('2d', {willReadFrequently:true});
+const maskC = document.createElement('canvas'), mctx = maskC.getContext('2d');
+const bgC = document.createElement('canvas'), bctx = bgC.getContext('2d');
+const personC = document.createElement('canvas'), pctx = personC.getContext('2d');
+let maskData = null;
+function loadSeg(){
+  return segP ||= (async () => {
+    const v = await import(MP + '/vision_bundle.mjs');
+    const files = await v.FilesetResolver.forVisionTasks(MP + '/wasm');
+    const make = delegate => v.ImageSegmenter.createFromOptions(files, {
+      baseOptions:{modelAssetPath:SEG_MODEL, delegate}, runningMode:'VIDEO', outputConfidenceMasks:true, outputCategoryMask:false});
+    try{ seg = await make('GPU'); }catch{ seg = await make('CPU'); }
+    return seg;
+  })().catch(err => { segP = null; throw err; });
+}
+function blurInfo(t){ $('blurInfo').textContent = t; updateFullInfo(); }
+async function applyBlur(){
+  const track = stream?.getVideoTracks()[0];
+  if (!track) return;
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  const native = Array.isArray(caps.backgroundBlur) && caps.backgroundBlur.includes(true);
+  $('blurAmtRow').hidden = native || !S.blur;
+  if (native){
+    stopFx();
+    try{ await track.applyConstraints({backgroundBlur:S.blur}); blurMode = S.blur ? 'native' : 'off'; }catch{ blurMode = 'off'; }
+    blurInfo(S.blur ? "Using your phone's built-in blur" : '');
+    return;
+  }
+  if (!S.blur){ stopFx(); blurMode = 'off'; blurInfo(''); return; }
+  if (!seg){
+    blurInfo('Loading blur (about 15 MB the first time, then it’s saved)…');
+    toast('Loading background blur…');
+    try{ await loadSeg(); }
+    catch{ S.blur = false; save(); syncForm(); blurMode = 'off'; blurInfo("Blur couldn't load. Check your connection and try again."); toast("Blur couldn't load"); return; }
+  }
+  if (!stream || !S.blur) return;
+  startFx(); blurMode = 'ai';
+  blurInfo('Blur runs on your phone. If video stutters, use 720p.');
+}
+function startFx(){
+  if (fxRun) return;
+  fxRun = true; fx.hidden = false; cam.classList.add('under');
+  const step = () => { if (!fxRun) return; drawFx(); requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function stopFx(){
+  if (rec && fxStream) return;                       // keep the recording's video alive
+  fxRun = false; fx.hidden = true; cam.classList.remove('under');
+  fxStream?.getTracks().forEach(t => t.stop()); fxStream = null;
+}
+function drawFx(){
+  const vw = cam.videoWidth, vh = cam.videoHeight;
+  if (!vw || !seg || cam.readyState < 2) return;
+  if (cam.currentTime === lastVT) return;            // no new camera frame yet
+  lastVT = cam.currentTime;
+  const k = Math.min(1, 1920 / Math.max(vw, vh)), W = Math.round(vw * k), H = Math.round(vh * k);
+  if (fx.width !== W || fx.height !== H){
+    fx.width = personC.width = W; fx.height = personC.height = H;
+    bgC.width = Math.round(W / 4); bgC.height = Math.round(H / 4);
+  }
+  const sw = 256, sh = Math.round(256 * vh / vw);
+  if (small.width !== sw || small.height !== sh){ small.width = maskC.width = sw; small.height = maskC.height = sh; maskData = new ImageData(sw, sh); }
+  if (!S.blur){ fctx.drawImage(cam, 0, 0, W, H); return; }
+  sctx.drawImage(cam, 0, 0, sw, sh);
+  let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
+  let res;
+  try{ res = seg.segmentForVideo(small, ts); }catch{ fctx.drawImage(cam, 0, 0, W, H); return; }
+  const m = res.confidenceMasks && res.confidenceMasks[0];
+  if (m){
+    const a = m.getAsFloat32Array(), d = maskData.data;
+    for (let i = 0, j = 3; i < a.length; i++, j += 4){ const v = (a[i] - 0.3) * 2.5; d[j] = v <= 0 ? 0 : v >= 1 ? 255 : v * 255; }
+    mctx.putImageData(maskData, 0, 0);
+  }
+  res.confidenceMasks?.forEach(x => x.close());
+  // sharp person over a blurred copy of the frame
+  pctx.globalCompositeOperation = 'copy'; pctx.drawImage(maskC, 0, 0, W, H);
+  pctx.globalCompositeOperation = 'source-in'; pctx.drawImage(cam, 0, 0, W, H);
+  const bw = bgC.width, bh = bgC.height, pad = Math.ceil(S.blurAmt / 4);
+  bctx.filter = 'blur(' + Math.max(1, S.blurAmt / 4) + 'px)';
+  bctx.drawImage(cam, -pad, -pad, bw + pad * 2, bh + pad * 2);
+  fctx.drawImage(bgC, 0, 0, W, H);
+  fctx.drawImage(personC, 0, 0);
+}
+
+/* ---------- microphone ---------- */
+let micStream = null, micLabel = '', actx = null, analyser = null, micSrc = null, level = 0, mics = [];
+async function startMic(retry = true){
+  stopMic();
+  const clean = S.micClean;
+  const audio = {echoCancellation:clean, noiseSuppression:clean, autoGainControl:clean, channelCount:{ideal:1}, sampleRate:{ideal:48000}};
+  if (S.micId) audio.deviceId = {exact:S.micId};
+  try{ micStream = await navigator.mediaDevices.getUserMedia({audio}); }
+  catch{
+    micStream = null;
+    if (S.micId && retry){ S.micId = ''; save(); return startMic(false); }   // saved mic not connected: use default
+    micLabel = ''; $('micInfo').textContent = 'Microphone blocked: allow the mic for this site.'; return;
+  }
+  const t = micStream.getAudioTracks()[0], set = t.getSettings ? t.getSettings() : {};
+  micLabel = niceMic(t.label) || 'Phone mic';
+  const rate = set.sampleRate ? Math.round(set.sampleRate / 100) / 10 + ' kHz' : '';
+  let info = 'Using: ' + micLabel + (rate ? ' · ' + rate : '');
+  if (set.sampleRate && set.sampleRate <= 16000) info += '. This is call-quality Bluetooth audio. If your mic has a USB-C receiver, plug it into the phone for much better sound.';
+  $('micInfo').textContent = info;
+  try{
+    actx ||= new AudioContext();
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+    analyser ||= Object.assign(actx.createAnalyser(), {fftSize:1024});
+    micSrc = actx.createMediaStreamSource(micStream); micSrc.connect(analyser);
+  }catch{}
+  await listMics(set.deviceId);
+  updateFullInfo();
+}
+function stopMic(){ micSrc?.disconnect(); micSrc = null; micStream?.getTracks().forEach(t => t.stop()); micStream = null; }
+function niceMic(l){
+  if (!l) return '';
+  if (/^default$/i.test(l)) return 'Phone default';
+  if (/bluetooth/i.test(l)) { const n = l.replace(/bluetooth\s*(headset)?/i, '').trim(); return n ? 'Bluetooth: ' + n : 'Bluetooth mic'; }
+  if (/usb/i.test(l)) { const n = l.replace(/usb\s*(audio)?/i, '').trim(); return n ? 'USB: ' + n : 'USB mic'; }
+  return l;
+}
+async function listMics(activeId){
+  try{ mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default'); }catch{ mics = []; }
+  const sel = $('optMic');
+  sel.innerHTML = '<option value="">Phone default</option>' + mics.map(m => '<option value="' + esc(m.deviceId) + '">' + esc(niceMic(m.label) || 'Microphone') + '</option>').join('');
+  sel.value = S.micId || '';
+  if (sel.value !== (S.micId || '')) sel.value = '';
+}
+$('optMic').addEventListener('change', e => {
+  if (rec){ toast('Stop recording to change mic'); e.target.value = S.micId; return; }
+  S.micId = e.target.value; save(); startMic();
+});
+$('optMicClean').addEventListener('change', e => { S.micClean = e.target.checked; save(); if (micStream && !rec) startMic(); });
+$('micRefresh').onclick = () => { if (!rec) startMic(); };
+navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+  if (micStream) listMics(micStream.getAudioTracks()[0]?.getSettings?.().deviceId);
+  if (stream) listCams(stream.getVideoTracks()[0]?.getSettings?.().deviceId);
+});
+const abuf = new Float32Array(1024);
+(function meterTick(){
+  if (analyser && micStream){
+    analyser.getFloatTimeDomainData(abuf);
+    let s = 0; for (let i = 0; i < abuf.length; i++) s += abuf[i] * abuf[i];
+    const db = 20 * Math.log10(Math.sqrt(s / abuf.length) + 1e-7);
+    level = Math.max(Math.min(1, Math.max(0, (db + 60) / 60)), level * 0.9);
+  } else level = 0;
+  const pct = (level * 100).toFixed(0) + '%', hot = level > 0.92;
+  $('meterFill').style.height = pct; $('micMeterFill').style.width = pct;
+  $('meterFill').classList.toggle('hot', hot); $('micMeterFill').classList.toggle('hot', hot);
+  requestAnimationFrame(meterTick);
+})();
+
 
 /* ---------- recording ---------- */
 let rec = null, chunks = [], recStart = 0, recTimer = 0, counting = null, lastBlob = null, lastExt = 'webm';
@@ -596,6 +828,8 @@ async function toggleRecord(){
   if (rec){ stopRecord(); return; }
   if (!stream){ S.camOn = true; applyPip(); await startCam(); }
   if (!stream){ toast('No camera'); return; }
+  if (!micStream) await startMic();
+  if (!micStream) toast('No mic: recording without sound');
   let n = +S.count;
   if (n > 0){
     setPlaying(false);
@@ -610,11 +844,15 @@ async function toggleRecord(){
 function beginRecord(){
   const mimeType = pickMime();
   lastExt = mimeType.includes('mp4') ? 'mp4' : 'webm';
-  try{ rec = new MediaRecorder(stream, {mimeType, videoBitsPerSecond: +S.res >= 2160 ? 30e6 : +S.res >= 1080 ? 10e6 : 5e6}); }
-  catch{ rec = new MediaRecorder(stream); }
+  let vTrack = stream.getVideoTracks()[0];
+  if (blurMode === 'ai' && fxRun){ fxStream ||= fx.captureStream(30); vTrack = fxStream.getVideoTracks()[0]; }
+  const recStream = new MediaStream([vTrack, ...(micStream ? micStream.getAudioTracks() : [])]);
+  const opts = {mimeType, videoBitsPerSecond: +S.res >= 2160 ? 30e6 : +S.res >= 1080 ? 10e6 : 5e6, audioBitsPerSecond:192000};
+  try{ rec = new MediaRecorder(recStream, opts); }
+  catch{ rec = new MediaRecorder(recStream); }
   chunks = [];
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-  rec.onstop = () => { lastBlob = new Blob(chunks, {type: rec?.mimeType || mimeType || 'video/webm'}); rec = null; openReview(); };
+  rec.onstop = () => { lastBlob = new Blob(chunks, {type: rec?.mimeType || mimeType || 'video/webm'}); rec = null; if (blurMode !== 'ai') stopFx(); openReview(); };
   rec.start(1000);
   recStart = Date.now();
   $('recBadge').hidden = false; $('recBtn').classList.add('on'); pip.classList.add('rec');
@@ -665,8 +903,8 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeSheets);
 document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s && s.id !== 'review') closeSheets(); }));
 
 // settings form
-const F = {optFs:['fs',v=>+v,'oFs',v=>v],optLh:['lh',v=>+v,'oLh',v=>(+v).toFixed(2)],optSide:['side',v=>+v,'oSide',v=>v+'%'],optRy:['ry',v=>+v,'oRy',v=>v+'%']};
-const CHK = {optMarker:'marker',optMirror:'mirror',optPipMir:'pipMir',optAutoScroll:'autoScroll',optMouseMove:'mouseMove'};
+const F = {optBlurAmt:['blurAmt',v=>+v,'oBlurAmt',v=>v],optFs:['fs',v=>+v,'oFs',v=>v],optLh:['lh',v=>+v,'oLh',v=>(+v).toFixed(2)],optSide:['side',v=>+v,'oSide',v=>v+'%'],optRy:['ry',v=>+v,'oRy',v=>v+'%']};
+const CHK = {optBlur:'blur',optMicClean:'micClean',optMarker:'marker',optMirror:'mirror',optPipMir:'pipMir',optAutoScroll:'autoScroll',optMouseMove:'mouseMove'};
 const SEL = {optRes:'res',optCount:'count'};
 function syncForm(){
   for (const [id, [k,, o, f]] of Object.entries(F)){ $(id).value = S[k]; $(o).textContent = f(S[k]); }
@@ -674,10 +912,15 @@ function syncForm(){
   for (const [id, k] of Object.entries(SEL)) $(id).value = S[k];
 }
 for (const [id, [k, p, o, f]] of Object.entries(F)) $(id).addEventListener('input', e => { S[k] = p(e.target.value); $(o).textContent = f(S[k]); save(); applyText(); });
-for (const [id, k] of Object.entries(CHK)) $(id).addEventListener('change', e => { S[k] = e.target.checked; save(); applyText(); applyPip(); });
+for (const [id, k] of Object.entries(CHK)) $(id).addEventListener('change', e => {
+  if (k === 'blur' && rec){ e.target.checked = S.blur; toast('Stop recording to change blur'); return; }
+  S[k] = e.target.checked; save(); applyText(); applyPip();
+  if (k === 'blur') applyBlur();
+});
 for (const [id, k] of Object.entries(SEL)) $(id).addEventListener('change', e => {
   S[k] = e.target.value; save();
   if (k === 'res' && stream && !rec) startCam();
+  if (k === 'res') applyBlur();
   applyPip();
 });
 syncForm(); applyText();
