@@ -664,9 +664,11 @@ pip.addEventListener('pointerdown', e => {
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3';
 const SEG_MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
 let seg = null, segP = null, blurMode = 'off', fxRun = false, fxStream = null, lastTs = 0, lastVT = -1;
+let segEngine = 'CPU', triedOther = false, emptyFrames = 0, prevMask = null, personFound = false;
 const fctx = fx.getContext('2d');
 const small = document.createElement('canvas'), sctx = small.getContext('2d', {willReadFrequently:true});
 const maskC = document.createElement('canvas'), mctx = maskC.getContext('2d');
+const featherC = document.createElement('canvas'), ftx = featherC.getContext('2d');
 const bgC = document.createElement('canvas'), bctx = bgC.getContext('2d');
 const personC = document.createElement('canvas'), pctx = personC.getContext('2d');
 let maskData = null;
@@ -676,7 +678,8 @@ function loadSeg(){
     const files = await v.FilesetResolver.forVisionTasks(MP + '/wasm');
     const make = delegate => v.ImageSegmenter.createFromOptions(files, {
       baseOptions:{modelAssetPath:SEG_MODEL, delegate}, runningMode:'VIDEO', outputConfidenceMasks:true, outputCategoryMask:false});
-    try{ seg = await make('GPU'); }catch{ seg = await make('CPU'); }
+    try{ seg = await make(segEngine); }
+    catch{ segEngine = segEngine === 'CPU' ? 'GPU' : 'CPU'; seg = await make(segEngine); }
     return seg;
   })().catch(err => { segP = null; throw err; });
 }
@@ -702,7 +705,7 @@ async function applyBlur(){
   }
   if (!stream || !S.blur) return;
   startFx(); blurMode = 'ai';
-  blurInfo('Blur runs on your phone. If video stutters, use 720p.');
+  blurInfo('Blur is on: only your background is blurred. If video stutters, use 720p.');
 }
 function startFx(){
   if (fxRun) return;
@@ -717,7 +720,7 @@ function stopFx(){
 }
 function drawFx(){
   const vw = cam.videoWidth, vh = cam.videoHeight;
-  if (!vw || !seg || cam.readyState < 2) return;
+  if (!vw || cam.readyState < 2) return;
   if (cam.currentTime === lastVT) return;            // no new camera frame yet
   lastVT = cam.currentTime;
   const k = Math.min(1, 1920 / Math.max(vw, vh)), W = Math.round(vw * k), H = Math.round(vh * k);
@@ -727,26 +730,58 @@ function drawFx(){
   }
   const sw = 256, sh = Math.round(256 * vh / vw);
   if (small.width !== sw || small.height !== sh){ small.width = maskC.width = sw; small.height = maskC.height = sh; maskData = new ImageData(sw, sh); }
-  if (!S.blur){ fctx.drawImage(cam, 0, 0, W, H); return; }
+  if (!S.blur || !seg){ fctx.drawImage(cam, 0, 0, W, H); return; }
   sctx.drawImage(cam, 0, 0, sw, sh);
   let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
   let res;
   try{ res = seg.segmentForVideo(small, ts); }catch{ fctx.drawImage(cam, 0, 0, W, H); return; }
   const m = res.confidenceMasks && res.confidenceMasks[0];
+  let peak = 0;
   if (m){
-    const a = m.getAsFloat32Array(), d = maskData.data;
-    for (let i = 0, j = 3; i < a.length; i++, j += 4){ const v = (a[i] - 0.3) * 2.5; d[j] = v <= 0 ? 0 : v >= 1 ? 255 : v * 255; }
+    const mw = m.width, mh = m.height, a = m.getAsFloat32Array();
+    if (maskC.width !== mw || maskC.height !== mh || !maskData || maskData.width !== mw || maskData.height !== mh){ maskC.width = mw; maskC.height = mh; maskData = new ImageData(mw, mh); prevMask = null; }
+    if (featherC.width !== mw || featherC.height !== mh){ featherC.width = mw; featherC.height = mh; }
+    if (!prevMask || prevMask.length !== a.length) prevMask = new Float32Array(a);
+    const d = maskData.data;
+    for (let i = 0, j = 3; i < a.length; i++, j += 4){
+      const c = prevMask[i] = prevMask[i] * 0.35 + a[i] * 0.65;      // smooth over time: less flicker
+      if (a[i] > peak) peak = a[i];
+      const v = (c - 0.35) * 3.3;                                     // soft but firm edge
+      d[j] = v <= 0 ? 0 : v >= 1 ? 255 : v * 255;
+    }
     mctx.putImageData(maskData, 0, 0);
   }
   res.confidenceMasks?.forEach(x => x.close());
-  // sharp person over a blurred copy of the frame
-  pctx.globalCompositeOperation = 'copy'; pctx.drawImage(maskC, 0, 0, W, H);
+  // never blur the whole frame: no person found means show it sharp
+  if (peak < 0.5){
+    fctx.drawImage(cam, 0, 0, W, H);
+    if (++emptyFrames === 60) noPersonFound();
+    return;
+  }
+  if (emptyFrames >= 60) blurInfo('Blur is on: only your background is blurred.');
+  emptyFrames = 0; personFound = true;
+  // feather the cut-out edge a little so hair and shoulders look natural
+  ftx.clearRect(0, 0, featherC.width, featherC.height);
+  ftx.filter = 'blur(1.5px)'; ftx.drawImage(maskC, 0, 0); ftx.filter = 'none';
+  pctx.globalCompositeOperation = 'copy'; pctx.drawImage(featherC, 0, 0, W, H);
   pctx.globalCompositeOperation = 'source-in'; pctx.drawImage(cam, 0, 0, W, H);
   const bw = bgC.width, bh = bgC.height, pad = Math.ceil(S.blurAmt / 4);
   bctx.filter = 'blur(' + Math.max(1, S.blurAmt / 4) + 'px)';
   bctx.drawImage(cam, -pad, -pad, bw + pad * 2, bh + pad * 2);
   fctx.drawImage(bgC, 0, 0, W, H);
   fctx.drawImage(personC, 0, 0);
+}
+// nothing found for ~2 s: try the phone's other processing engine once, then tell the user
+function noPersonFound(){
+  if (!personFound && !triedOther){
+    triedOther = true;
+    segEngine = segEngine === 'CPU' ? 'GPU' : 'CPU';
+    const old = seg; seg = null; segP = null; try{ old?.close(); }catch{}
+    emptyFrames = 0;
+    loadSeg().catch(() => {});
+    return;
+  }
+  blurInfo("Blur can't find you in the frame, so the picture stays sharp. Face the camera with good light.");
 }
 
 /* ---------- microphone ---------- */
